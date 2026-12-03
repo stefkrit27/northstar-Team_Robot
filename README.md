@@ -50,6 +50,7 @@ A person with Parkinson's moves the ElRobot leader arm. We filter out the tremor
 cd ~/hackathon-northstar/tremor
 uv run --python 3.12 --no-project python test_tremor_filter.py   # One Euro filter (Step 3)
 uv run --python 3.12 --no-project python test_synth_tremor.py    # synthetic tremor (Step 6)
+uv run --python 3.12 --no-project python test_remover.py         # tremor remover (Step 7)
 uv run --python 3.12 --no-project python synth_tremor.py         # one simulated person + One Euro score
 cd ../tools && uv run --python 3.12 --no-project python test_record_arm.py   # recorder (needs norma-core/)
 ```
@@ -66,6 +67,8 @@ mkdir -p data && uv run --python 3.12 --no-project python synth_tremor.py --seco
 |---|---|
 | `tremor/tremor_filter.py` | One Euro filter, one per motor, handles encoder wrap-around. |
 | `tremor/synth_tremor.py` | Realistic synthetic Parkinson's tremor (drift, bursts, re-emergence, dyskinesia). |
+| `tremor/remover.py` | **Tremor remover** (Step 7): adaptive notch, learns each joint's tremor frequency live. How and why: `tremor/TREMOR_REMOVER.md`. |
+| `tremor/evaluate_remover.py` | Raw vs One Euro vs remover on simulated tremor and our recordings (Step 8 numbers). |
 | `tremor/test_*.py` | Tests. Run them before you push. |
 | `tools/station_check.py` | Read-only health check. Lists buses, motors, positions. Never sends commands. |
 | `tools/record_arm.py` | Records one arm to CSV (Step 5). Read-only. See `recordings/README.md`. |

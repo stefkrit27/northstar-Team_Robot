@@ -198,11 +198,12 @@ def add_tremor(ts: list[float], clean: list[float], person: Person, rng: random.
 # --------------------------------------------------------------- sessions
 
 def generate_session(seconds: float = 120.0, joints: int = 8, seed: int = 0,
-                     dyskinesia: bool = False) -> tuple[Person, dict[int, TremorTrace]]:
+                     dyskinesia: bool = False, rate_hz: float = NOMINAL_RATE_HZ
+                     ) -> tuple[Person, dict[int, TremorTrace]]:
     """One simulated person, all joints, shared timestamps."""
     rng = random.Random(seed)
     person = Person.random(rng, dyskinesia=dyskinesia)
-    ts = sample_times(seconds, rng)
+    ts = sample_times(seconds, rng, rate_hz=rate_hz)
     traces = {}
     for motor_id in range(1, joints + 1):
         plan = clean_motion_plan(seconds, rng, start=rng.uniform(1200, 2900))

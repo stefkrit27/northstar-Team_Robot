@@ -97,10 +97,13 @@ class JointFilters:
         self._unwrapped[motor_id] = value
         return value
 
+    def _make(self):
+        return OneEuroFilter(**self.params)
+
     def filter(self, motor_id: int, position: int, t: float) -> int:
         """Filtered encoder position (0-4095) for one motor's raw position at time t."""
         f = self._filters.get(motor_id)
         if f is None:
-            f = self._filters[motor_id] = OneEuroFilter(**self.params)
+            f = self._filters[motor_id] = self._make()
         smoothed = f(self._unwrap(motor_id, position), t)
         return int(round(smoothed)) % MAX_STEPS
