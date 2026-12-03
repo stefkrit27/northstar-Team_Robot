@@ -42,7 +42,7 @@ A person with Parkinson's moves the ElRobot leader arm. We filter out the tremor
 - Run `git pull` before you start, then commit small and push often.
 - One person per file, to avoid merge conflicts.
 - If `git push` is rejected, run `git pull`, then push again.
-- Never commit large files: recordings, Station, or model files over a few MB.
+- Never commit large files: Station, or model files over a few MB. Recording CSVs are small, so commit them.
 
 ## Run the tests
 
@@ -51,6 +51,7 @@ cd ~/hackathon-northstar/tremor
 uv run --python 3.12 --no-project python test_tremor_filter.py   # One Euro filter (Step 3)
 uv run --python 3.12 --no-project python test_synth_tremor.py    # synthetic tremor (Step 6)
 uv run --python 3.12 --no-project python synth_tremor.py         # one simulated person + One Euro score
+cd ../tools && uv run --python 3.12 --no-project python test_record_arm.py   # recorder (needs norma-core/)
 ```
 
 Regenerate the datasets (they are not in git):
@@ -67,6 +68,8 @@ mkdir -p data && uv run --python 3.12 --no-project python synth_tremor.py --seco
 | `tremor/synth_tremor.py` | Realistic synthetic Parkinson's tremor (drift, bursts, re-emergence, dyskinesia). |
 | `tremor/test_*.py` | Tests. Run them before you push. |
 | `tools/station_check.py` | Read-only health check. Lists buses, motors, positions. Never sends commands. |
+| `tools/record_arm.py` | Records one arm to CSV (Step 5). Read-only. See `recordings/README.md`. |
+| `recordings/` | Real arm recordings (CSV). |
 | `station/` | Your own Station download (not in git). |
 | `norma-core/` | Your own NormaCore clone (not in git): Station Python client and teleop example. |
 
