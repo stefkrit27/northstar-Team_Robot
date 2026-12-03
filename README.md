@@ -42,7 +42,7 @@ A person with Parkinson's moves the ElRobot leader arm. We filter out the tremor
 - Run `git pull` before you start, then commit small and push often.
 - One person per file, to avoid merge conflicts.
 - If `git push` is rejected, run `git pull`, then push again.
-- Never commit large files: Station, or model files over a few MB. Recording CSVs are small, so commit them.
+- Never commit large files: Station, or model files over a few MB. Recording CSVs (about 1 MB per minute) are fine to commit.
 
 ## Run the tests
 
