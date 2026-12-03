@@ -66,15 +66,13 @@ mkdir -p data && uv run --python 3.12 --no-project python synth_tremor.py --seco
 | `tremor/tremor_filter.py` | One Euro filter, one per motor, handles encoder wrap-around. |
 | `tremor/synth_tremor.py` | Realistic synthetic Parkinson's tremor (drift, bursts, re-emergence, dyskinesia). |
 | `tremor/test_*.py` | Tests. Run them before you push. |
-| `station/station` | NormaCore Station `0.1.0-beta.11 (79fd925)`, macOS Intel build. sha256 of the zip verified against the GitHub release. |
-| `station/dataset-generator`, `station/dataset-mp4` | Dataset tools shipped in the same release. |
-| `station/station.yaml` | Config Station wrote on first run (ST3215 servos, USB video, `inference/normvla`). |
-| `norma-core/` | Sparse clone of github.com/norma-core/norma-core: Python client, examples, `smolvla_py`, dataset docs, ElRobot URDF. |
 | `tools/station_check.py` | Read-only health check. Lists buses, motors, positions. Never sends commands. |
+| `station/` | Your own Station download (not in git). |
+| `norma-core/` | Your own NormaCore clone (not in git): Station Python client and teleop example. |
 
 ## Run Station
 
-Run it from your own Terminal, not from Claude. macOS only asks for camera permission when a terminal you use starts it.
+On the laptop wired to the arms:
 
 ```bash
 cd ~/hackathon-northstar/station
@@ -83,7 +81,8 @@ cd ~/hackathon-northstar/station
 
 Web UI: http://localhost:8889. TCP API: port 8888.
 
-`--web --tcp` with no address listens on `0.0.0.0`, so other machines on the network can reach it. That is what you want at the event if a teammate runs the policy on their laptop. On untrusted Wi-Fi, use `--web 127.0.0.1:8889 --tcp 127.0.0.1:8888` instead.
+- `--web --tcp` with no address listens on `0.0.0.0`, so teammates on the same network can connect with `--server <ip>`. On untrusted Wi-Fi, use `--web 127.0.0.1:8889 --tcp 127.0.0.1:8888` instead.
+- Cameras on macOS: Station only uses external USB webcams, not the built-in camera. Start it from your own Terminal so macOS can ask for camera permission.
 
 ## Check it
 
@@ -102,14 +101,3 @@ uv run --python 3.12 python main.py --leader-server localhost --leader-bus <LEAD
 ```
 
 Both arms are on one Station, so `auto` will not work. Take the two bus serials from `station_check.py` or from the web UI. Ctrl+C turns follower torque off, so the arm goes limp. Hold it or rest it first.
-
-## Known limits on Intel Macs
-
-- Camera: on the first run macOS denied camera access (`usbvideo::osx Camera access denied`). Fix: run Station once from Terminal and click Allow. Or turn on your terminal app under System Settings → Privacy & Security → Camera.
-- LeRobot: only `lerobot==0.1.0` installs on Intel Mac (Apple Silicon gets 0.7.0). PyTorch stops at 2.2.2 here.
-- SmolVLA (`norma-core/software/ai/smolvla_py`): dependencies resolve with torch 2.2.2. Not run.
-- Train on the Hugging Face GPUs. Run the policy on a teammate's Apple Silicon or Linux/NVIDIA machine, pointed at this Station with `--server`.
-
-## Update Station
-
-Station beta.11 is a prerelease from 2026-11-23. Check https://github.com/norma-core/norma-core/releases before the event and ask the organizers which version they tested.
