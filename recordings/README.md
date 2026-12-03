@@ -29,6 +29,28 @@ The default length is 60 s. Add `--seconds 30` or `--seconds 120` where the tabl
 
 Aim for 2–3 people, so the AI brain doesn't learn only one person's hand.
 
+## Ready-to-paste lines
+
+Open a terminal in the `tools` folder. Set the leader serial (from `--list`) and the initials of the person moving the arm, once:
+
+```bash
+LEADER=PUT_LEADER_SERIAL_HERE; WHO=PUT_INITIALS_HERE
+```
+
+Then paste one line per recording:
+
+```bash
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label hold_steady --seconds 60
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label move_steady --seconds 60
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label reach_fast --seconds 30
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label hold_shake --seconds 60
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label move_shake --seconds 60
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label irregular --seconds 30
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label mixed --seconds 120
+```
+
+Next person: run only `WHO=<their initials>`, then the same lines again.
+
 ## How to imitate a Parkinson's tremor
 
 **Where it comes from.** Parkinson's kills the brain cells that make dopamine. Without enough dopamine, a movement circuit in the brain starts pulsing on its own, 4–6 times per second. The pulse reaches the forearm muscles, and opposing muscles pull in turns (palm down, palm up, palm down…). That is the shake. It runs by itself, not on purpose.
