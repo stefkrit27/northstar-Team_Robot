@@ -73,6 +73,7 @@ mkdir -p data && uv run --python 3.12 --no-project python synth_tremor.py --seco
 | `tremor/test_*.py` | Tests. Run them before you push. |
 | `teleop/tremor_teleop.py` | **The demo**: leader → follower with keys for raw / One Euro / remover. |
 | `teleop/replay.py` | Plays our recordings through the teleop logic with a simulated follower. |
+| `tremor/so101_experiment.py` | Runs raw, One Euro, and adaptive tremor filtering with a LeRobot SO-101 leader and follower. |
 | `tools/station_check.py` | Read-only health check. Lists buses, motors, positions. Never sends commands. |
 | `tools/record_arm.py` | Records one arm to CSV (Step 5). Read-only. See `recordings/README.md`. |
 | `recordings/` | Real arm recordings (CSV). |
@@ -146,7 +147,7 @@ cd ~/hackathon-northstar/teleop
 uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus <LEADER_SERIAL> --follower-bus <FOLLOWER_SERIAL> --deadband 8
 ```
 
-Type a key, then Enter:
+Press a key in the terminal running the demo. When piping commands into the script, send one command per line.
 
 | Key | Mode |
 |---|---|
@@ -156,13 +157,27 @@ Type a key, then Enter:
 | `r` | forget the tremor and re-learn it (watch it lock on in ~2 s) |
 | `q` | quit: follower torque turns off, so the arm goes limp. Hold it or rest it first. |
 
-Every second it prints the mode and the strongest tremor it found (Hz, size, how much it removes). All filters run all the time, so switching never makes the arm jump. The gripper (motor 8) is never filtered.
+The terminal confirms each mode switch immediately. Every second it prints the selected mode and the strongest tremor it found. The remover keeps learning in raw and One Euro modes, so its reported strength can change while it is on standby. The gripper (motor 8) bypasses tremor filtering.
 
 - `--log run.csv` records leader, sent and follower positions (for the results slide).
 - `--mode remover` starts in remover mode (default: raw).
-- `--deadband`: teleop ignores leader moves smaller than this (default 20 steps, about 1.8°). Our replay says 8 shows the raw shake honestly and makes moves smoother. Try 20 vs 8 on the arms.
+- `--deadband`: skips a new goal if it is within this many encoder steps of the follower's measured position or current goal. The default is 20 steps (about 1.8°). Use 8 to make smaller corrections visible.
 
 Without arms: `uv run --python 3.12 --no-project python test_tremor_teleop.py`, and `replay.py` (estimates how steady the follower gets, from our recordings).
+
+## Test on a LeRobot SO-101
+
+Connect both SO-101 arms to the machine running Station. Both buses should show motors 1–6 and saved joint ranges in Station's bus calibration view. From the repo root, list the Station bus serials and run the same demo with `--arm so101`.
+
+```bash
+uv run --python 3.12 --no-project python tools/record_arm.py --list
+uv run --python 3.12 --no-project python teleop/tremor_teleop.py \
+  --leader-bus "$LEADER" --follower-bus "$FOLLOWER" --arm so101 --deadband 8
+```
+
+Set `LEADER` and `FOLLOWER` to the corresponding serials. If Station runs remotely, add `--server <host>` to both commands. The demo uses the same deadband, speed and acceleration logic, current protection, and keys shown above. The SO-101 profile passes motor 6 through the filter as the gripper.
+
+The separate `tremor/so101_experiment.py` runner uses LeRobot over USB for CSV experiments. Its `--max-relative-target` option applies only when you pass it.
 
 ## Plain teleop (NormaCore example, no filter)
 

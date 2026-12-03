@@ -4,9 +4,13 @@ Run from ~/hackathon-northstar/teleop:
     uv run --python 3.12 --no-project python test_tremor_teleop.py
 """
 
+import asyncio
 import math
+import os
+import sys
+from unittest.mock import patch
 
-from tremor_teleop import GRIPPER_ID, TremorTeleop  # first: sets up import paths
+from tremor_teleop import GRIPPER_ID, SO101_GRIPPER_ID, TremorTeleop, _keyboard  # sets up import paths
 from config import MotorConfig  # noqa: E402  (NormaCore teleop example)
 from mirror import MotorState  # noqa: E402
 from replay import replay  # noqa: E402
@@ -75,6 +79,16 @@ def test_gripper_and_unreported_motors_untouched():
     assert tt.filtered_position(2, 0, 5.0) == 0
 
 
+def test_so101_gripper_is_unfiltered_while_wrist_is_filtered():
+    tt = TremorTeleop("remover", gripper_id=SO101_GRIPPER_ID)
+    ts, xs = shaky(5)
+    for t, x in zip(ts, xs):
+        assert tt.filtered_position(6, x, t) == x
+        tt.filtered_position(5, x, t)
+    assert tt.remover.status(5)[0] is not None
+    assert tt.remover.status(6) == (None, 0.0, 0.0)
+
+
 def test_status_reports_tremor():
     ts, xs = shaky(4)
     tt = TremorTeleop("remover")
@@ -83,6 +97,32 @@ def test_status_reports_tremor():
     s = tt.status()
     print(f"  {s}")
     assert "m3: 5.5 Hz" in s
+    assert "(active)" in s
+    tt.set_mode("raw")
+    assert "mode=raw" in tt.status() and "(standby)" in tt.status()
+
+
+def test_terminal_mode_keys_arrive_without_enter():
+    if os.name != "posix":
+        return
+    import pty
+    import termios
+
+    async def read_keys():
+        master, slave = pty.openpty()
+        try:
+            with os.fdopen(slave, "r") as terminal, patch.object(sys, "stdin", terminal):
+                settings = termios.tcgetattr(slave)
+                keys = asyncio.Queue()
+                with _keyboard(keys):
+                    for key in ("2", "3", "1", "r", "q"):
+                        os.write(master, key.encode("ascii"))
+                        assert await asyncio.wait_for(keys.get(), timeout=1) == key
+                assert termios.tcgetattr(slave) == settings
+        finally:
+            os.close(master)
+
+    asyncio.run(read_keys())
 
 
 def test_bad_mode():
