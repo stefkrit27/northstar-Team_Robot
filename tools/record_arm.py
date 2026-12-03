@@ -23,10 +23,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-REPO = ROOT / "norma-core"
-sys.path.insert(0, str(REPO / "software" / "station" / "shared"))
-sys.path.insert(0, str(REPO))
+from norma_path import ROOT, add_norma_core_to_path
+
+add_norma_core_to_path()
 
 from target.gen_python.protobuf.drivers.st3215 import st3215  # noqa: E402
 

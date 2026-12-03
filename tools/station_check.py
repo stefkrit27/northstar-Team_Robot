@@ -15,11 +15,10 @@ import asyncio
 import logging
 import struct
 import sys
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent / "norma-core"
-sys.path.insert(0, str(REPO / "software" / "station" / "shared"))
-sys.path.insert(0, str(REPO))
+from norma_path import add_norma_core_to_path
+
+add_norma_core_to_path()
 
 from station_py import new_station_client  # noqa: E402
 from target.gen_python.protobuf.drivers.st3215 import st3215  # noqa: E402
