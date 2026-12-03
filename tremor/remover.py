@@ -10,6 +10,9 @@ Adaptive notch filter, per joint:
 3. Only when needed. The notch fades out when there is no tremor, and during
    fast intended moves (Parkinson's tremor also fades then), so intended moves
    are left untouched.
+4. Optional hold smoothing (HOLD_SETTINGS, used by teleop): while holding still
+   with a tremor, also smooth hard, but never trail by more than 2 x the tremor
+   size, so reaches start on time.
 
 Call once per teleop tick (about 50 Hz). We also tried an online BMFLC
 canceller; on our real recordings this design removed about twice as much
@@ -23,6 +26,8 @@ from tremor_filter import JointFilters, _smoothing_factor
 
 STRENGTH_CUTOFF_HZ = 1.5   # how fast the strength may change
 MAX_CORRECTION = 2.8       # x tremor RMS (a sine's peak is 1.41 x its RMS)
+# Settings for teleop: the remover plus hold smoothing, tuned on our recordings.
+HOLD_SETTINGS = dict(hold_cutoff=2.5, hold_speed=120.0, hold_lag=2.0)
 
 
 class TremorRemover:
@@ -34,19 +39,31 @@ class TremorRemover:
     update_s:      how often the tremor frequency is re-estimated (s).
     move_speed:    intended speed (units/s) at which the notch is half faded out.
     min_tremor:    tremor size (RMS, units) at which the notch is half on.
+    hold_cutoff:   extra smoothing (Hz) while holding still with a tremor. None = off.
+                   Holding still means nothing intended to delay, so it can smooth hard.
+    hold_speed:    intended speed (units/s) at which the hold smoothing is half faded out.
+    hold_lag:      the smoothed value may trail by at most this x tremor size. A bigger
+                   gap is an intended move, so it lets go at once (no lag on reaches).
     gain:          overall strength, 0 = raw, 1 = full.
     """
 
     def __init__(self, f_low: float = 4.0, f_high: float = 8.0, q: float = 0.8,
                  window_s: float = 2.0, update_s: float = 0.2, rate_hz: float = 50.0,
-                 move_speed: float = 300.0, min_tremor: float = 1.5, gain: float = 1.0):
+                 move_speed: float = 300.0, min_tremor: float = 1.5,
+                 hold_cutoff: float | None = None, hold_speed: float = 120.0, hold_lag: float = 2.0,
+                 gain: float = 1.0):
         if not (0 < f_low < f_high < rate_hz / 2):
             raise ValueError("need 0 < f_low < f_high < rate_hz / 2")
         if q <= 0 or window_s <= 0 or update_s <= 0 or move_speed <= 0 or min_tremor <= 0:
             raise ValueError("q, window_s, update_s, move_speed and min_tremor must be > 0")
         if not 0 <= gain <= 1:
             raise ValueError("gain must be between 0 and 1")
+        if (hold_cutoff is not None and hold_cutoff <= 0) or hold_speed <= 0 or hold_lag < 0:
+            raise ValueError("hold_cutoff must be > 0 or None, hold_speed > 0, hold_lag >= 0")
         self.rate = rate_hz
+        self.hold_cutoff = hold_cutoff
+        self.hold_speed = hold_speed
+        self.hold_lag = hold_lag
         self.q = q
         self.move_speed = move_speed
         self.min_tremor = min_tremor
@@ -75,6 +92,8 @@ class TremorRemover:
         self.offset = getattr(self, "offset", 0)   # spreads joints' estimates over ticks
         self._x1 = self._x2 = self._y1 = self._y2 = 0.0
         self._p1 = self._p2 = 0.0
+        self._h1 = self._h2 = 0.0           # hold smoothing (two low-pass stages)
+        self.holding = 0.0                  # how much hold smoothing is applied (0-1)
         self._t: float | None = None
         self._out = 0.0
 
@@ -99,7 +118,7 @@ class TremorRemover:
         """Remove tremor from sample x taken at time t (seconds). Returns the cleaned value."""
         if self._t is None:
             self._t, self._out = t, x
-            self._x1 = self._x2 = self._y1 = self._y2 = self._p1 = self._p2 = x
+            self._x1 = self._x2 = self._y1 = self._y2 = self._p1 = self._p2 = self._h1 = self._h2 = x
             self._buf.append(x)
             self._count = 1
             return x
@@ -141,7 +160,23 @@ class TremorRemover:
         # big jerk is not tremor, and the notch can swing hard on it.
         limit = MAX_CORRECTION * self.amplitude
         correction = max(-limit, min(limit, x - y))
-        self._out = x - self.strength * correction
+        out = x - self.strength * correction
+
+        if self.hold_cutoff is not None:
+            # Always track, so the smoothed value is ready the moment the hand stops.
+            b = _smoothing_factor(self.hold_cutoff, dt)
+            self._h1 += b * (out - self._h1)
+            self._h2 += b * (self._h1 - self._h2)
+            gap = self._h2 - out
+            allowed = self.hold_lag * self.amplitude
+            if abs(gap) > allowed:
+                shift = gap - math.copysign(allowed, gap)
+                self._h1 -= shift
+                self._h2 -= shift
+            target = g_tremor * self.gain / (1.0 + (speed / self.hold_speed) ** 2)
+            self.holding += _smoothing_factor(STRENGTH_CUTOFF_HZ, dt) * (target - self.holding)
+            out += self.holding * (self._h2 - out)
+        self._out = out
         return self._out
 
 

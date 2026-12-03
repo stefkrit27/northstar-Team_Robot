@@ -6,7 +6,7 @@ Run from ~/hackathon-northstar/tremor:
 
 import math
 
-from remover import JointRemovers, TremorRemover
+from remover import HOLD_SETTINGS, JointRemovers, TremorRemover
 
 RATE = 50.0  # Hz, what teleop sees per joint
 
@@ -73,6 +73,41 @@ def test_reports_tremor_frequency():
     assert abs(rem.amplitude - 15 / math.sqrt(2)) < 2
 
 
+def irregular_tremor(ts):
+    """A more hand-like shake: size and frequency wander."""
+    phase, out = 0.0, []
+    for t in ts:
+        phase += 2 * math.pi * (5.5 + 0.4 * math.sin(2 * math.pi * 0.3 * t)) / RATE
+        out.append((12 + 6 * math.sin(2 * math.pi * 0.7 * t)) * math.sin(phase))
+    return out
+
+
+def test_hold_smoothing_removes_more_while_holding():
+    ts = times(12)
+    trem = irregular_tremor(ts)
+    xs = [2000 + d for d in trem]
+    plain = removed(run(TremorRemover(), ts, xs), [2000] * len(ts), trem, 5)
+    hold = removed(run(TremorRemover(**HOLD_SETTINGS), ts, xs), [2000] * len(ts), trem, 5)
+    print(f"  irregular shake, holding: {100 * plain:.0f}% removed, with hold smoothing {100 * hold:.0f}%")
+    assert hold > plain + 0.05 and hold > 0.9
+
+
+def test_hold_smoothing_does_not_lag_reaches():
+    ts = times(12)
+    trem = irregular_tremor(ts)
+    base = [1500 + 300 * min_jerk((t - 6) / 0.6) for t in ts]   # shaky fast reach
+    xs = [b + d for b, d in zip(base, trem)]
+    reach = range(int(5.8 * RATE), int(7.2 * RATE))
+
+    def worst(remover):
+        out = run(remover, ts, xs)
+        return max(abs(out[i] - base[i]) for i in reach)
+
+    plain, hold = worst(TremorRemover()), worst(TremorRemover(**HOLD_SETTINGS))
+    print(f"  shaky fast reach, worst error: {plain:.1f} steps, with hold smoothing {hold:.1f}")
+    assert hold < plain + 8
+
+
 def test_slow_reach_passes_unchanged():
     ts = times(8)
     xs = [1500 + 400 * min_jerk((t - 2) / 2) for t in ts]   # hold, 2 s reach, hold
@@ -134,7 +169,8 @@ def test_set_gain_and_status():
 
 
 def test_bad_params():
-    for kwargs in [dict(f_low=8, f_high=4), dict(f_high=30), dict(q=0), dict(gain=1.5), dict(min_tremor=0)]:
+    for kwargs in [dict(f_low=8, f_high=4), dict(f_high=30), dict(q=0), dict(gain=1.5), dict(min_tremor=0),
+                   dict(hold_cutoff=0), dict(hold_lag=-1)]:
         try:
             TremorRemover(**kwargs)
         except ValueError:

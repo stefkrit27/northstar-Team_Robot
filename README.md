@@ -53,6 +53,7 @@ uv run --python 3.12 --no-project python test_synth_tremor.py    # synthetic tre
 uv run --python 3.12 --no-project python test_remover.py         # tremor remover (Step 7)
 uv run --python 3.12 --no-project python synth_tremor.py         # one simulated person + One Euro score
 cd ../tools && uv run --python 3.12 --no-project python test_record_arm.py   # recorder (needs norma-core/)
+cd ../teleop && uv run --python 3.12 --no-project python test_tremor_teleop.py # tremor teleop (needs norma-core/)
 ```
 
 Regenerate the datasets (they are not in git):
@@ -70,6 +71,8 @@ mkdir -p data && uv run --python 3.12 --no-project python synth_tremor.py --seco
 | `tremor/remover.py` | **Tremor remover** (Step 7): adaptive notch, learns each joint's tremor frequency live. How and why: `tremor/TREMOR_REMOVER.md`. |
 | `tremor/evaluate_remover.py` | Raw vs One Euro vs remover on simulated tremor and our recordings (Step 8 numbers). |
 | `tremor/test_*.py` | Tests. Run them before you push. |
+| `teleop/tremor_teleop.py` | **The demo**: leader → follower with keys for raw / One Euro / remover. |
+| `teleop/replay.py` | Plays our recordings through the teleop logic with a simulated follower. |
 | `tools/station_check.py` | Read-only health check. Lists buses, motors, positions. Never sends commands. |
 | `tools/record_arm.py` | Records one arm to CSV (Step 5). Read-only. See `recordings/README.md`. |
 | `recordings/` | Real arm recordings (CSV). |
@@ -134,7 +137,34 @@ git add ../recordings/*.csv && git commit -m "Recordings ($WHO)" && git pull --r
 
 What to do in each recording, and how to imitate a Parkinson's tremor: see [recordings/README.md](recordings/README.md).
 
-## Teleop (leader → follower)
+## Tremor teleop (the demo)
+
+Leader → follower with our tremor remover, and a key to switch modes live:
+
+```bash
+cd ~/hackathon-northstar/teleop
+uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus <LEADER_SERIAL> --follower-bus <FOLLOWER_SERIAL> --deadband 8
+```
+
+Type a key, then Enter:
+
+| Key | Mode |
+|---|---|
+| `1` | raw (no filter): shows the shake |
+| `2` | One Euro (classic smoothing, our baseline) |
+| `3` | remover (our tremor remover + hold smoothing) |
+| `r` | forget the tremor and re-learn it (watch it lock on in ~2 s) |
+| `q` | quit: follower torque turns off, so the arm goes limp. Hold it or rest it first. |
+
+Every second it prints the mode and the strongest tremor it found (Hz, size, how much it removes). All filters run all the time, so switching never makes the arm jump. The gripper (motor 8) is never filtered.
+
+- `--log run.csv` records leader, sent and follower positions (for the results slide).
+- `--mode remover` starts in remover mode (default: raw).
+- `--deadband`: teleop ignores leader moves smaller than this (default 20 steps, about 1.8°). Our replay says 8 shows the raw shake honestly and makes moves smoother. Try 20 vs 8 on the arms.
+
+Without arms: `uv run --python 3.12 --no-project python test_tremor_teleop.py`, and `replay.py` (estimates how steady the follower gets, from our recordings).
+
+## Plain teleop (NormaCore example, no filter)
 
 ```bash
 cd ~/hackathon-northstar/norma-core/software/station/examples/st3215-remote-teleop-py

@@ -1,4 +1,4 @@
-"""Compare raw vs One Euro vs tremor remover (Steps 7-8).
+"""Compare raw vs One Euro vs tremor remover (+ hold smoothing) (Steps 7-8).
 
 Simulated tremor (true clean motion known) and the real leader recordings.
 
@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
-from remover import JointRemovers
+from remover import HOLD_SETTINGS, JointRemovers
 from synth_tremor import generate_session
 from tremor_filter import JointFilters
 
@@ -28,6 +28,7 @@ METHODS = {
     "raw": lambda: None,
     "one_euro": lambda: JointFilters(min_cutoff=1.0, beta=0.03),
     "remover": lambda: JointRemovers(),
+    "remover+hold": lambda: JointRemovers(**HOLD_SETTINGS),
 }
 
 
@@ -137,19 +138,19 @@ def main():
     if not a.no_sim:
         print("Simulated tremor: RMS error vs true motion (encoder steps, lower is better)")
         sim = simulated(METHODS)
-        print(f"  {'method':10} {'holding':>8} {'moving':>8}")
+        print(f"  {'method':12} {'holding':>8} {'moving':>8}")
         for m, s in sim.items():
-            print(f"  {m:10} {s['hold']:8.1f} {s['moving']:8.1f}")
+            print(f"  {m:12} {s['hold']:8.1f} {s['moving']:8.1f}")
 
     rows = real(METHODS, a.who)
     print("\nReal recordings: shake removed (4-8 Hz) and change to the signal (steps)")
-    print(f"  {'label':12} {'method':10} {'removed':>8} {'change rms':>11} {'change max':>11} {'delay ms':>9}")
+    print(f"  {'label':12} {'method':12} {'removed':>8} {'change rms':>11} {'change max':>11} {'delay ms':>9}")
     for label in SHAKE_LABELS + STEADY_LABELS + ("irregular",):
         for m in METHODS:
             sel = [r for r in rows if r["label"] == label and r["method"] == m]
             if not sel:
                 continue
-            print(f"  {label:12} {m:10} {np.mean([r['removed'] for r in sel]):7.0f}% "
+            print(f"  {label:12} {m:12} {np.mean([r['removed'] for r in sel]):7.0f}% "
                   f"{np.mean([r['change_rms'] for r in sel]):11.1f} {max(r['change_max'] for r in sel):11.0f} "
                   f"{np.nanmean([r['delay'] for r in sel]):9.0f}")
 
