@@ -1,0 +1,9 @@
+station/
+norma-core/
+station_data/
+tremor/data/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.joblib
