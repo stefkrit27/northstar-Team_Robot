@@ -54,6 +54,7 @@ uv run --python 3.12 --no-project python test_remover.py         # tremor remove
 uv run --python 3.12 --no-project python synth_tremor.py         # one simulated person + One Euro score
 cd ../tools && uv run --python 3.12 --no-project python test_record_arm.py   # recorder (needs norma-core/)
 cd ../teleop && uv run --python 3.12 --no-project python test_tremor_teleop.py # tremor teleop (needs norma-core/)
+cd ../brain && uv run --python 3.12 --no-project python test_brain.py           # AI brain
 ```
 
 Regenerate the datasets (they are not in git):
@@ -73,6 +74,7 @@ mkdir -p data && uv run --python 3.12 --no-project python synth_tremor.py --seco
 | `tremor/test_*.py` | Tests. Run them before you push. |
 | `teleop/tremor_teleop.py` | **The demo**: leader → follower with keys for raw / One Euro / remover. |
 | `teleop/replay.py` | Plays our recordings through the teleop logic with a simulated follower. |
+| `brain/` | **AI brain**: recognises still / moving / shaking / irregular from the leader, shown live in teleop. Display only. See `brain/README.md`. |
 | `tools/station_check.py` | Read-only health check. Lists buses, motors, positions. Never sends commands. |
 | `tools/record_arm.py` | Records one arm to CSV (Step 5). Read-only. See `recordings/README.md`. |
 | `recordings/` | Real arm recordings (CSV). |
@@ -156,7 +158,7 @@ Type a key, then Enter:
 | `r` | forget the tremor and re-learn it (watch it lock on in ~2 s) |
 | `q` | quit: follower torque turns off, so the arm goes limp. Hold it or rest it first. |
 
-Every second it prints the mode and the strongest tremor it found (Hz, size, how much it removes). All filters run all the time, so switching never makes the arm jump. The gripper (motor 8) is never filtered.
+Every second it prints the mode, the strongest tremor it found (Hz, size, how much it removes), and what the AI brain sees (still / moving / shaking / irregular). The brain only displays; it never moves the arm. All filters run all the time, so switching never makes the arm jump. The gripper (motor 8) is never filtered.
 
 - `--log run.csv` records leader, sent and follower positions (for the results slide).
 - `--mode remover` starts in remover mode (default: raw).

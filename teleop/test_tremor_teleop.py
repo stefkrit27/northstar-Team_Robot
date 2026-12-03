@@ -85,6 +85,32 @@ def test_status_reports_tremor():
     assert "m3: 5.5 Hz" in s
 
 
+def test_ai_brain_shows_what_the_hand_does():
+    ts, xs = shaky(4, amp=10)
+    tt = TremorTeleop("remover")
+    assert "AI sees: learning..." in tt.status()
+    for t, x in zip(ts, xs):
+        leader = {m: MotorState(present_position=x if 2 <= m <= 5 else 2000, target_position=x, **FULL)
+                  for m in range(1, 9)}
+        tt.tick(leader, {}, t)
+    s = tt.status()
+    print(f"  {s}")
+    assert "AI sees: shaking" in s
+
+
+def test_ai_brain_error_never_stops_the_arm():
+    class Broken:
+        def update(self, *_):
+            raise RuntimeError("boom")
+
+    tt = TremorTeleop("raw", MotorConfig(deadband=0, current_threshold=0))
+    tt.brain = Broken()
+    leader = {1: MotorState(present_position=3000, target_position=3000, **FULL)}
+    follower = {1: MotorState(present_position=1000, target_position=1000, **FULL)}
+    assert len(tt.tick(leader, follower, 0.0)) == 1      # command still sent
+    assert tt.brain is None and "AI sees" not in tt.status()
+
+
 def test_bad_mode():
     try:
         TremorTeleop("turbo")

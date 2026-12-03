@@ -21,7 +21,7 @@ FULL_RANGE = dict(range_min=0, range_max=4095)
 
 def replay(ts, joints: dict[int, list[int]], mode: str, deadband: int) -> dict[int, list[int]]:
     """Follower position per tick for each joint, given leader positions per tick."""
-    teleop = TremorTeleop(mode, MotorConfig(deadband=deadband, current_threshold=0))
+    teleop = TremorTeleop(mode, MotorConfig(deadband=deadband, current_threshold=0), brain=False)
     follower = {}
     path = {m: [] for m in joints}
     for k, t in enumerate(ts):

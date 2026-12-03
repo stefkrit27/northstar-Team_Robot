@@ -10,6 +10,8 @@ safety and sending commands), plus a filter on the leader positions:
     q + Enter   quit (follower torque turns off: hold the arm or rest it first)
 
 All filters run all the time, so switching modes never makes the arm jump.
+The AI brain (../brain) watches the leader and says what the hand is doing
+(still / moving / shaking / irregular). Display only: it never moves the arm.
 
 Usage (from ~/hackathon-northstar/teleop):
     uv run --python 3.12 --no-project python tremor_teleop.py \\
@@ -32,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tremor"))
+sys.path.insert(0, str(ROOT / "brain"))
 
 from norma_path import add_norma_core_to_path  # noqa: E402
 
@@ -53,7 +56,7 @@ STATUS_INTERVAL_S = 1.0
 class TremorTeleop:
     """Pure teleop logic, no network: leader states in, follower commands out."""
 
-    def __init__(self, mode: str = "remover", config: MotorConfig | None = None):
+    def __init__(self, mode: str = "remover", config: MotorConfig | None = None, brain: bool = True):
         if mode not in MODES.values():
             raise ValueError(f"mode must be one of {list(MODES.values())}")
         self.mode = mode
@@ -62,6 +65,7 @@ class TremorTeleop:
         self.one_euro = JointFilters(min_cutoff=1.0, beta=0.03)
         self.remover = JointRemovers(**HOLD_SETTINGS)   # notch + hold smoothing
         self.last: dict[int, tuple[int, int]] = {}   # motor id -> (raw, sent) leader position
+        self.brain = _load_brain() if brain else None  # display only
 
     def set_mode(self, mode: str) -> None:
         if mode not in MODES.values():
@@ -70,6 +74,8 @@ class TremorTeleop:
 
     def relearn(self) -> None:
         self.remover.reset()
+        if self.brain:
+            self.brain.reset()
 
     def filtered_position(self, motor_id: int, position: int, t: float) -> int:
         """Run every filter (so they stay warm) and return the active mode's output."""
@@ -95,6 +101,12 @@ class TremorTeleop:
             )
             if cmd is not None:
                 cmds.append(cmd)
+        if self.brain:
+            try:
+                self.brain.update({m: s.present_position for m, s in leader.items()}, t)
+            except Exception as e:  # noqa: BLE001  (the display must never stop the arm)
+                logger.warning("AI brain off: %s", e)
+                self.brain = None
         return cmds
 
     def status(self) -> str:
@@ -107,7 +119,19 @@ class TremorTeleop:
         if best:
             m, hz, size, strength = best
             line += f" | strongest tremor m{m}: {hz:.1f} Hz, size {size:.0f}, remover strength {100 * strength:.0f}%"
+        if self.brain:
+            line += f" | AI sees: {self.brain.label()}"
         return line
+
+
+def _load_brain():
+    """The AI brain, or None if it can't load (teleop works without it)."""
+    try:
+        from tremor_brain import TremorBrain
+        return TremorBrain()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("AI brain off: %s", e)
+        return None
 
 
 def _keyboard(loop: asyncio.AbstractEventLoop, queue: asyncio.Queue) -> None:
