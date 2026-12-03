@@ -1,0 +1,12 @@
+{
+  "$schema": "https://wendy.dev/schemas/wendy.json",
+  "appId": "station",
+  "version": "0.1.0-beta.11",
+  "platform": "linux",
+  "entitlements": [
+    { "type": "network", "mode": "host" },
+    { "type": "serial", "device": "ttyACM0" },
+    { "type": "serial", "device": "ttyACM1" },
+    { "type": "persist", "name": "station-data", "path": "/data" }
+  ]
+}

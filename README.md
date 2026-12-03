@@ -70,6 +70,7 @@ mkdir -p data && uv run --python 3.12 --no-project python synth_tremor.py --seco
 | `tools/station_check.py` | Read-only health check. Lists buses, motors, positions. Never sends commands. |
 | `tools/record_arm.py` | Records one arm to CSV (Step 5). Read-only. See `recordings/README.md`. |
 | `recordings/` | Real arm recordings (CSV). |
+| `jetson/` | Station as a Wendy app on the Jetson, so every laptop can use the arms. See `jetson/README.md`. |
 | `station/` | Your own Station download (not in git). |
 | `norma-core/` | Your own NormaCore clone (not in git): Station Python client and teleop example. |
 
