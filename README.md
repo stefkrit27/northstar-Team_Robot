@@ -96,6 +96,40 @@ uv run --python 3.12 --no-project python station_check.py
 
 It exits 0 when connected and 1 when Station can't be reached. Use `--server <host>` to check a teammate's Station.
 
+## Record data (Step 5)
+
+Station must be running. Open a terminal in the `tools` folder. Find the leader's serial (move only the leader to tell the two arms apart):
+
+```bash
+uv run --python 3.12 --no-project python record_arm.py --list
+```
+
+Set the leader serial and the initials of the person moving the arm, once:
+
+```bash
+LEADER=PUT_LEADER_SERIAL_HERE; WHO=PUT_INITIALS_HERE
+```
+
+Then paste one line per recording:
+
+```bash
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label hold_steady --seconds 60
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label move_steady --seconds 60
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label reach_fast --seconds 30
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label hold_shake --seconds 60
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label move_shake --seconds 60
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label irregular --seconds 30
+uv run --python 3.12 --no-project python record_arm.py --bus $LEADER --who $WHO --label mixed --seconds 120
+```
+
+Next person: run only `WHO=<their initials>`, then the same lines again. When done, push:
+
+```bash
+git add ../recordings/*.csv && git commit -m "Recordings ($WHO)" && git pull --rebase && git push
+```
+
+What to do in each recording, and how to imitate a Parkinson's tremor: see [recordings/README.md](recordings/README.md).
+
 ## Teleop (leader → follower)
 
 ```bash
