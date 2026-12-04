@@ -148,7 +148,7 @@ cd ~/hackathon-northstar/teleop
 uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus <LEADER_SERIAL> --follower-bus <FOLLOWER_SERIAL> --deadband 8
 ```
 
-Type a key, then Enter:
+Press a key in the terminal:
 
 | Key | Mode |
 |---|---|
@@ -165,6 +165,27 @@ Every second it prints the mode, the strongest tremor it found (Hz, size, how mu
 - `--deadband`: teleop ignores leader moves smaller than this (default 20 steps, about 1.8°). Our replay says 8 shows the raw shake honestly and makes moves smoother. Try 20 vs 8 on the arms.
 
 Without arms: `uv run --python 3.12 --no-project python test_tremor_teleop.py`, and `replay.py` (estimates how steady the follower gets, from our recordings).
+
+### Compare measured follower movement
+
+From `teleop/`, run this with the leader and follower serials in `LB` and `FB`:
+
+```bash
+uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus "$LB" --follower-bus "$FB" --deadband 8 --compare --log ../recordings/follower_comparison.csv
+```
+
+Repeat the same leader movement for each 20-second interval. The capture starts in Raw and switches to One Euro, then Tremor remover. When capture completes, rest or support the follower and press `q`. Plot the measured positions with matching scales across modes for each motor:
+
+```bash
+uv run --python 3.12 --no-project --with matplotlib python plot_follower_comparison.py ../recordings/follower_comparison.csv ../recordings/follower_comparison.png
+```
+
+To compare the modes on identical input, replay the first 20 seconds of a leader recording from the same arm. The follower moves automatically and spends three seconds at the starting pose before each pass. The leader can stay still.
+
+```bash
+uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus "$LB" --follower-bus "$FB" --deadband 8 --leader-trial ../recordings/20261203-150624_move_shake_MK.csv --log ../recordings/follower_same_trial.csv
+uv run --python 3.12 --no-project --with matplotlib python plot_follower_comparison.py --overlay ../recordings/follower_same_trial.csv ../recordings/follower_same_trial.png
+```
 
 ## Plain teleop (NormaCore example, no filter)
 
