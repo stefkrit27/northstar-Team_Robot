@@ -101,14 +101,23 @@ class ShakeMeter:
 class TremorTeleop:
     """Pure teleop logic, no network: leader states in, follower commands out."""
 
-    def __init__(self, mode: str = "remover", config: MotorConfig | None = None, brain: bool = True):
+    def __init__(
+        self, mode: str = "remover", config: MotorConfig | None = None, brain: bool = True,
+        *, strong_filtering: bool = False,
+    ):
         if mode not in MODES.values():
             raise ValueError(f"mode must be one of {list(MODES.values())}")
         self.mode = mode
         self.config = config or MotorConfig()
         self.protection = ProtectionTable()
-        self.one_euro = JointFilters(min_cutoff=1.0, beta=0.03)
-        self.remover = JointRemovers(**HOLD_SETTINGS)   # notch + hold smoothing
+        one_euro = dict(min_cutoff=1.0, beta=0.03)
+        remover = HOLD_SETTINGS.copy()
+        if strong_filtering:
+            one_euro.update(min_cutoff=0.6, beta=0.008)
+            remover.update(q=0.55, move_speed=450.0, min_tremor=1.0,
+                           hold_cutoff=1.5, hold_speed=160.0)
+        self.one_euro = JointFilters(**one_euro)
+        self.remover = JointRemovers(**remover)
         self.last: dict[int, tuple[int, int]] = {}   # motor id -> (raw, sent) leader position
         self.brain = _load_brain() if brain else None  # display only
         self.meters = {"leader": ShakeMeter(), "sent": ShakeMeter(), "follower": ShakeMeter()}
@@ -215,7 +224,7 @@ async def run(args) -> None:
         raise RuntimeError(f"follower bus {follower_serial} has no motors")
 
     config = MotorConfig(deadband=args.deadband, **(RESPONSIVE if args.responsive else {}))
-    teleop = TremorTeleop(args.mode, config)
+    teleop = TremorTeleop(args.mode, config, strong_filtering=args.strong_filtering)
     keys: asyncio.Queue = asyncio.Queue()
     threading.Thread(target=_keyboard, args=(asyncio.get_running_loop(), keys), daemon=True).start()
 
@@ -279,6 +288,7 @@ def main() -> None:
     p.add_argument("--leader-bus", required=True, help="leader serial (record_arm.py --list)")
     p.add_argument("--follower-bus", required=True, help="follower serial")
     p.add_argument("--mode", default="raw", choices=list(MODES.values()), help="mode at start")
+    p.add_argument("--strong-filtering", action="store_true", help="increase smoothing in One Euro and Remover")
     p.add_argument("--deadband", type=int, default=MotorConfig().deadband,
                    help="ignore leader moves smaller than this many steps (default 20)")
     p.add_argument("--log", help="CSV file to record leader / sent / follower positions")
