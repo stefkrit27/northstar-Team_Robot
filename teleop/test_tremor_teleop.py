@@ -121,6 +121,9 @@ def test_responsive_gives_small_moves_full_acceleration():
     print(f"  30-step move: stock accel {stock.accel}, speed {stock.speed} | responsive accel {fast.accel}, speed {fast.speed}")
     assert stock.accel < 10 and fast.accel >= 100 and fast.speed >= 1500
     assert "responsive" in fast_tt.status()
+    max_tt = TremorTeleop("raw", MotorConfig(deadband=8, current_threshold=0, **{**RESPONSIVE, "min_accel": 254}))
+    assert max_tt.tick(leader, follower, 0.0)[0].accel >= 250   # eases toward 100 for big moves
+    assert "accel 254" in max_tt.status()
 
 
 def run_with_follower(mode, seconds=8):

@@ -174,7 +174,7 @@ class TremorTeleop:
     def status(self) -> str:
         line = f"mode={self.mode:8} deadband={self.config.deadband}"
         if self.config.min_accel >= RESPONSIVE["min_accel"]:
-            line += " responsive"
+            line += f" responsive(accel {self.config.min_accel})"
         best = None
         for motor_id in self.last:
             hz, size, strength = self.remover.status(motor_id)
@@ -255,7 +255,10 @@ async def run(args) -> None:
     if not motor_ids:
         raise RuntimeError(f"follower bus {follower_serial} has no motors")
 
-    config = MotorConfig(deadband=args.deadband, **(RESPONSIVE if args.responsive else {}))
+    fast = dict(RESPONSIVE) if args.responsive or args.accel else {}
+    if args.accel:
+        fast["min_accel"] = args.accel      # small moves get this; big moves ease toward max_accel
+    config = MotorConfig(deadband=args.deadband, **fast)
     teleop = TremorTeleop(args.mode, config, strong_filtering=args.strong_filtering)
     keys: asyncio.Queue = asyncio.Queue()
 
@@ -314,6 +317,13 @@ async def run(args) -> None:
         print("Follower torque off.")
 
 
+def _accel(text: str) -> int:
+    v = int(text)
+    if not 1 <= v <= 254:
+        raise argparse.ArgumentTypeError("must be 1-254 (motor limit)")
+    return v
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--server", default="localhost", help="Station address (both arms on one Station)")
@@ -324,6 +334,8 @@ def main() -> None:
     p.add_argument("--deadband", type=int, default=MotorConfig().deadband,
                    help="ignore leader moves smaller than this many steps (default 20)")
     p.add_argument("--log", help="CSV file to record leader / sent / follower positions")
+    p.add_argument("--accel", type=_accel, metavar="1-254",
+                   help="follower acceleration for small moves (implies --responsive, which uses 100; motor max 254)")
     p.add_argument("--responsive", action="store_true",
                    help="full acceleration for small moves too (stock teleop is sluggish there and hides the shake)")
     args = p.parse_args()
