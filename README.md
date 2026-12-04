@@ -73,6 +73,7 @@ mkdir -p data && uv run --python 3.12 --no-project python synth_tremor.py --seco
 | `tremor/evaluate_remover.py` | Raw vs One Euro vs remover on simulated tremor and our recordings (Step 8 numbers). |
 | `tremor/test_*.py` | Tests. Run them before you push. |
 | `teleop/tremor_teleop.py` | **The demo**: leader → follower with keys for raw / One Euro / remover. |
+| `teleop/live_window.py` | Live window for the demo: mode, AI brain, shake hand → sent → robot. |
 | `teleop/replay.py` | Plays our recordings through the teleop logic with a simulated follower. |
 | `brain/` | **AI brain**: recognises still / moving / shaking / irregular from the leader, shown live in teleop. Display only. See `brain/README.md`. |
 | `tools/station_check.py` | Read-only health check. Lists buses, motors, positions. Never sends commands. |
@@ -167,6 +168,19 @@ Every second it prints the mode, the strongest tremor it found (Hz, size, how mu
 - `--deadband`: teleop ignores leader moves smaller than this (default 20 steps, about 1.8°). Our replay says 8 shows the raw shake honestly and makes moves smoother. Try 20 vs 8 on the arms.
 
 Without arms: `uv run --python 3.12 --no-project python test_tremor_teleop.py`, and `replay.py` (estimates how steady the follower gets, from our recordings).
+
+### Live window (for the demo and the video)
+
+A big window that shows the mode, what the AI brain sees (with each state's probability), the 4–8 Hz shake of your hand → sent to the robot → robot arm, and the last 30 s. It is a separate program: if it crashes or is closed, the arm keeps going.
+
+```bash
+# terminal 1: teleop, also writing the live file 10x per second
+uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus <LEADER_SERIAL> --follower-bus <FOLLOWER_SERIAL> --deadband 8 --responsive --live live.json
+# terminal 2: the window
+uv run --python 3.12 --no-project --with matplotlib python live_window.py live.json
+```
+
+Keys still go to terminal 1 (click it before pressing 1 / 2 / 3). `live_window.py --demo` shows made-up data to practise without arms (the window says DEMO DATA). Tests: `uv run --python 3.12 --no-project --with matplotlib python test_live_window.py`.
 
 ## Plain teleop (NormaCore example, no filter)
 

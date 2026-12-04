@@ -18,13 +18,15 @@ Usage (from ~/hackathon-northstar/teleop):
         --server localhost --leader-bus <LEADER_SERIAL> --follower-bus <FOLLOWER_SERIAL>
 
 Options: --mode remover, --deadband 8, --log run.csv (records leader, filtered and
-follower positions for the results slide), --responsive (see RESPONSIVE below).
+follower positions for the results slide), --responsive (see RESPONSIVE below),
+--live live.json (writes what the AI and shake meter see, for live_window.py).
 """
 
 import argparse
 import asyncio
 import csv
 import dataclasses
+import json
 import logging
 import math
 import os
@@ -56,6 +58,7 @@ logger = logging.getLogger("tremor_teleop")
 MODES = {"1": "raw", "2": "one_euro", "3": "remover"}
 GRIPPER_ID = 8          # never filter the gripper: it should open and close crisply
 STATUS_INTERVAL_S = 1.0
+LIVE_INTERVAL_S = 0.1   # --live file refresh (live_window.py reads it)
 # The stock teleop gives small moves a very low acceleration (about 6 of 100), so the
 # follower physically can't follow a 4-8 Hz shake: it hides tremor by being sluggish
 # for every small move. --responsive gives small moves full acceleration, so raw shows
@@ -191,6 +194,27 @@ class TremorTeleop:
             line += f"   (sent = {100 * sent / lead:.0f}% of hand)"
         return line
 
+    def live_state(self) -> dict:
+        """What the live window shows: mode, AI brain, shake meter (steps)."""
+        ai = None
+        if self.brain:
+            ai = {"state": self.brain.state, "confidence": self.brain.confidence,
+                  "probs": dict(getattr(self.brain, "probs", {}))}
+        return {
+            "time": time.time(), "mode": self.mode,
+            "deadband": self.config.deadband, "accel": self.config.min_accel,
+            "ai": ai,
+            "shake": {k: self.meters[m].size() for k, m in (("hand", "leader"), ("sent", "sent"), ("robot", "follower"))},
+        }
+
+
+def write_live(path: str, state: dict) -> None:
+    """Replace the live file in one step, so the window never reads half a file."""
+    tmp = f"{path}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, path)
+
 
 def _load_brain():
     """The AI brain, or None if it can't load (teleop works without it)."""
@@ -270,6 +294,8 @@ async def run(args) -> None:
     print(__doc__.split("Usage")[0])
     await set_torque(client, follower_serial, motor_ids, enable=True)
     status = _Throttle(STATUS_INTERVAL_S)
+    live = _Throttle(LIVE_INTERVAL_S)
+    live_path = args.live
     stale = _Throttle()
     try:
         with _keyboard_input(keys):
@@ -306,6 +332,12 @@ async def run(args) -> None:
                                 log.writerow([f"{t:.4f}", teleop.mode, mid, raw, sent, fs.present_position if fs else ""])
                 if status.ready():
                     print(teleop.status())
+                if live_path and live.ready():
+                    try:
+                        write_live(live_path, teleop.live_state())
+                    except Exception as e:  # noqa: BLE001  (the window must never stop the arm)
+                        logger.warning("live file off: %s", e)
+                        live_path = None
                 sleep = TELEOP_REFRESH_INTERVAL_S - (time.monotonic() - tick_start)
                 await asyncio.sleep(max(0.0, sleep))
     finally:
@@ -334,6 +366,7 @@ def main() -> None:
     p.add_argument("--deadband", type=int, default=MotorConfig().deadband,
                    help="ignore leader moves smaller than this many steps (default 20)")
     p.add_argument("--log", help="CSV file to record leader / sent / follower positions")
+    p.add_argument("--live", metavar="FILE", help="write the AI + shake meter here 10x/s for live_window.py")
     p.add_argument("--accel", type=_accel, metavar="1-254",
                    help="follower acceleration for small moves (implies --responsive, which uses 100; motor max 254)")
     p.add_argument("--responsive", action="store_true",

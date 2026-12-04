@@ -50,6 +50,7 @@ class TremorBrain:
         self._recent: deque[list[float]] = deque(maxlen=self.smooth)
         self.state: str | None = None
         self.confidence = 0.0
+        self.probs: dict[str, float] = {}     # every state's smoothed probability (live window)
 
     def predict_proba(self, features: list[float]) -> list[float]:
         """Average vote of all trees: one probability per state."""
@@ -89,6 +90,7 @@ class TremorBrain:
             avg = [sum(col) / len(self._recent) for col in zip(*self._recent)]
             best = max(range(len(avg)), key=avg.__getitem__)
             self.state, self.confidence = self.states[best], avg[best]
+            self.probs = dict(zip(self.states, avg))
 
     def label(self) -> str:
         return "learning..." if self.state is None else f"{LABELS[self.state]} ({100 * self.confidence:.0f}%)"

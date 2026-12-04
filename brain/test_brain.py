@@ -64,6 +64,16 @@ def test_shaking_is_shaking():
     assert mostly(seen, "shaking")
 
 
+def test_probabilities_for_live_window():
+    brain = TremorBrain()
+    assert brain.probs == {}
+    feed(brain, lambda j, t: 2000 + (8 * math.sin(2 * math.pi * 5.5 * t + j) if 2 <= j <= 5 else 0))
+    assert set(brain.probs) == set(brain.states) and abs(sum(brain.probs.values()) - 1) < 1e-6
+    assert max(brain.probs, key=brain.probs.get) == brain.state
+    brain.reset()
+    assert brain.probs == {}
+
+
 def test_slow_move_is_moving():
     seen = feed(TremorBrain(), lambda j, t: 2000 + 300 * math.sin(2 * math.pi * 0.25 * t + j))
     assert mostly(seen, "moving")

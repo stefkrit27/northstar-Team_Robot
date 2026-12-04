@@ -4,9 +4,12 @@ Run from ~/hackathon-northstar/teleop:
     uv run --python 3.12 --no-project python test_tremor_teleop.py
 """
 
+import json
 import math
+import os
+import tempfile
 
-from tremor_teleop import GRIPPER_ID, RESPONSIVE, TremorTeleop  # first: sets up import paths
+from tremor_teleop import GRIPPER_ID, RESPONSIVE, TremorTeleop, write_live  # first: sets up import paths
 from config import MotorConfig  # noqa: E402  (NormaCore teleop example)
 from mirror import MotorState  # noqa: E402
 from replay import replay  # noqa: E402
@@ -149,6 +152,28 @@ def test_shake_meter_shows_where_shake_goes():
     assert size(rem, "sent") < 0.2 * size(rem, "leader")      # remover sends little
     assert size(rem, "follower") < 0.2 * size(raw, "follower")
     assert "hand" in rem.status() and "% of hand" in rem.status()
+
+
+def test_live_state_for_the_window():
+    ts, xs = shaky(4, amp=10)
+    tt = TremorTeleop("remover")
+    for t, x in zip(ts, xs):
+        leader = {m: MotorState(present_position=x if 2 <= m <= 5 else 2000, target_position=x, **FULL)
+                  for m in range(1, 9)}
+        tt.tick(leader, {}, t)
+    s = tt.live_state()
+    print(f"  {s['mode']} | AI {s['ai']['state']} {100 * s['ai']['confidence']:.0f}% | hand {s['shake']['hand']:.1f} sent {s['shake']['sent']:.1f}")
+    assert s["mode"] == "remover" and s["ai"]["state"] == "shaking"
+    assert abs(sum(s["ai"]["probs"].values()) - 1) < 1e-6
+    assert s["shake"]["sent"] < 0.5 * s["shake"]["hand"]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "live.json")
+        write_live(path, s)
+        write_live(path, s)                                   # replacing works too
+        assert json.load(open(path)) == json.loads(json.dumps(s))
+        assert os.listdir(d) == ["live.json"]                 # no temp file left behind
+    no_brain = TremorTeleop("raw", brain=False).live_state()
+    assert no_brain["ai"] is None and json.dumps(no_brain)
 
 
 def test_bad_mode():
