@@ -4,6 +4,7 @@ Run from ~/hackathon-northstar/teleop:
     uv run --python 3.12 --no-project --with matplotlib python test_live_window.py
 """
 
+import json
 import math
 import os
 import tempfile
@@ -17,7 +18,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 from tremor_teleop import TremorTeleop, write_live  # noqa: E402  (sets up import paths)
 from mirror import MotorState  # noqa: E402
-from live_window import Demo, LiveView, read_state  # noqa: E402
+from live_window import Demo, LiveView, make_server, read_state  # noqa: E402
 
 FULL = dict(range_min=0, range_max=4095)
 
@@ -58,7 +59,7 @@ def render(states, now=None):
 def test_remover_from_real_teleop_output():
     view = render(teleop_states("remover"))
     print(f"  mode {view.mode_text.get_text()} | AI {view.ai_text.get_text()} | {view.big.get_text()} {view.big_sub.get_text()!r}")
-    assert view.mode_text.get_text() == "TREMOR REMOVER"
+    assert view.mode_text.get_text() == "TRELESS"
     assert view.ai_text.get_text() == "TREMOR" and "% sure" in view.ai_conf.get_text()
     assert view.big.get_text().startswith("−") and int(view.big.get_text()[1:-1]) >= 70
     assert not view.waiting.get_visible()
@@ -113,6 +114,33 @@ def test_demo_data_is_marked():
     assert "DEMO DATA (no arm)" in texts
     assert all(abs(sum(demo.state(t)["ai"]["probs"].values()) - 1) < 1e-9
                for t in (5, 10, 20) if demo.state(t)["ai"]["probs"])
+
+
+def test_browser_server():
+    import threading
+    import urllib.request
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "live.json"
+        server = make_server(path, port=0)                        # port 0: any free port
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        try:
+            page = urllib.request.urlopen(base + "/").read().decode()
+            assert "Treless" in page and "live.json" in page
+            d0 = json.loads(urllib.request.urlopen(base + "/live.json").read())
+            assert d0["state"] is None and not d0["demo"]         # teleop not running yet
+            write_live(str(path), teleop_states("remover", seconds=3)[-1])
+            d1 = json.loads(urllib.request.urlopen(base + "/live.json").read())
+            assert d1["state"]["mode"] == "remover" and abs(d1["now"] - time.time()) < 5
+        finally:
+            server.shutdown(); server.server_close()
+    demo = make_server(Path("nothing.json"), port=0, demo=True)
+    threading.Thread(target=demo.serve_forever, daemon=True).start()
+    try:
+        d2 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{demo.server_address[1]}/live.json").read())
+        assert d2["demo"] and d2["state"]["shake"]["hand"] > 0 and abs(d2["state"]["time"] - time.time()) < 5
+    finally:
+        demo.shutdown(); demo.server_close()
 
 
 if __name__ == "__main__":

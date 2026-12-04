@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Treless - live</title>
+<style>
+  :root { --ink: #191919; --ink2: #666666; --grid: #e6e6e6; }
+  html, body { margin: 0; height: 100%; background: #ffffff; color: var(--ink);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .wrap { box-sizing: border-box; height: 100vh; padding: 22px 40px 18px;
+    display: grid; grid-template-rows: auto auto auto 1fr; gap: 16px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; }
+  h1 { margin: 0; font-size: clamp(24px, 2.4vw, 34px); }
+  .right { text-align: right; color: var(--ink2); font-size: 15px; }
+  #demo { color: #c62f2f; font-weight: 700; display: none; }
+  .cap { font-size: 15px; color: var(--ink2); letter-spacing: .04em; margin-bottom: 8px; }
+  .hint { font-size: 15px; color: var(--ink2); margin-top: 8px; min-height: 1.2em; }
+  .pill { height: 116px; border-radius: 18px; background: #7a7a7a; color: #fff; font-weight: 800;
+    font-size: clamp(28px, 3.6vw, 54px); display: flex; align-items: center; justify-content: center; transition: background .2s; }
+  .top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 44px; }
+  .airow { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; align-items: center; }
+  .prob { display: grid; grid-template-columns: 82px minmax(0, 1fr) 44px; gap: 8px; align-items: center;
+    font-size: 15px; color: var(--ink2); margin: 5px 0; }
+  .prob .track, .bar .track { height: 100%; }
+  .prob .track { height: 16px; }
+  .fill { height: 100%; width: 0; border-radius: 0 5px 5px 0; transition: width .15s, background .2s; }
+  .prob span:last-child { color: var(--ink); }
+  .mid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 44px; align-items: center; }
+  .bar { display: grid; grid-template-columns: 150px minmax(0, 1fr) 76px; gap: 12px; align-items: center;
+    font-size: 21px; margin: 9px 0; }
+  .bar .track { height: 34px; }
+  .bar span:last-child { font-variant-numeric: tabular-nums; }
+  #big { font-size: clamp(56px, 7.5vw, 112px); font-weight: 800; text-align: center; line-height: 1; font-variant-numeric: tabular-nums; }
+  #bigsub { font-size: 22px; color: var(--ink2); text-align: center; margin-top: 8px; }
+  .tlbox { position: relative; min-height: 140px; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #waiting { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    text-align: center; font-size: 38px; background: rgba(255, 255, 255, .88); }
+  #waiting div { border: 1px solid var(--grid); border-radius: 18px; padding: 30px 46px; background: #fff; }
+  #waiting code { font-size: 30px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Treless · live</h1>
+    <div class="right"><div id="settings"></div><div id="demo">DEMO DATA (no arm)</div></div>
+  </header>
+  <section class="top">
+    <div>
+      <div class="cap">THE ROBOT GETS</div>
+      <div id="mode" class="pill"></div>
+      <div class="hint">keys (in the teleop terminal): 1 raw · 2 one euro · 3 Treless</div>
+    </div>
+    <div>
+      <div class="cap">AI SEES (live classifier on your hand)</div>
+      <div class="airow">
+        <div id="ai" class="pill"></div>
+        <div id="probs"></div>
+      </div>
+      <div id="conf" class="hint"></div>
+    </div>
+  </section>
+  <section class="mid">
+    <div>
+      <div class="cap">SHAKE 4–8 Hz (last second)</div>
+      <div class="bar"><span>Your hand</span><div class="track"><div class="fill" id="b0"></div></div><span id="v0"></span></div>
+      <div class="bar"><span>Sent to robot</span><div class="track"><div class="fill" id="b1"></div></div><span id="v1"></span></div>
+      <div class="bar"><span>Robot arm</span><div class="track"><div class="fill" id="b2"></div></div><span id="v2"></span></div>
+    </div>
+    <div><div id="big">–</div><div id="bigsub"></div></div>
+  </section>
+  <section class="tlbox"><canvas id="tl"></canvas></section>
+</div>
+<div id="waiting"><div>Waiting for teleop…<br><code>start it with --live live.json</code></div></div>
+<script>
+const DEG = 360 / 4096, HIST = 30, STALE = 2, MIN_HAND = 5;
+const RAW = "#f47230", ONE = "#7a7a7a", REM = "#257de0", HAND = "#9c9c9c", INK = "#191919", INK2 = "#666666", GRID = "#e6e6e6";
+const MODES = { raw: ["RAW", RAW], one_euro: ["ONE EURO", ONE], remover: ["TRELESS", REM] };
+const AI = { still: ["STILL", "#3a9e5f"], moving: ["MOVING", "#4b5563"], shaking: ["TREMOR", "#c62f2f"], irregular: ["IRREGULAR", "#8e5bd0"] };
+const $ = id => document.getElementById(id);
+let hist = [], offset = 0;
+
+$("probs").innerHTML = Object.entries(AI).map(([k, [name, col]]) =>
+  `<div class="prob"><span>${name.toLowerCase()}</span><div class="track"><div class="fill" id="p_${k}" style="background:${col}"></div></div><span id="pv_${k}"></span></div>`).join("");
+
+const now = () => Date.now() / 1000 + offset;
+
+async function poll() {
+  try {
+    const r = await fetch("live.json", { cache: "no-store" });
+    const d = await r.json();
+    offset = d.now - Date.now() / 1000;
+    $("demo").style.display = d.demo ? "block" : "none";
+    const s = d.state;
+    if (s && (!hist.length || s.time > hist[hist.length - 1].time)) hist.push(s);
+  } catch (e) { /* server stopped: the waiting box shows after 2 s */ }
+  draw();
+  setTimeout(poll, 150);
+}
+
+function draw() {
+  const t = now();
+  while (hist.length && t - hist[0].time > HIST + 1) hist.shift();
+  const last = hist[hist.length - 1];
+  $("waiting").style.display = !last || t - last.time > STALE ? "flex" : "none";
+  if (!last) return;
+  const [mname, mcol] = MODES[last.mode] || [String(last.mode).toUpperCase(), ONE];
+  $("mode").textContent = mname; $("mode").style.background = mcol;
+  $("settings").textContent = last.accel ? `deadband ${last.deadband} · accel ${last.accel}` : "";
+
+  const ai = last.ai, probs = (ai && ai.probs) || {};
+  let aname = "AI OFF", acol = ONE, conf = "";
+  if (ai && !ai.state) { aname = "LEARNING…"; conf = "needs 2 s of data"; }
+  else if (ai) { [aname, acol] = AI[ai.state] || [String(ai.state).toUpperCase(), ONE];
+    conf = `${Math.round(100 * ai.confidence)}% sure · random forest, 8 motion features, 2 s window`; }
+  $("ai").textContent = aname; $("ai").style.background = acol;
+  $("ai").style.fontSize = aname.length <= 7 ? "clamp(28px, 3.6vw, 54px)" : "clamp(22px, 2.7vw, 40px)";
+  $("conf").textContent = conf;
+  for (const k of Object.keys(AI)) {
+    const v = probs[k] || 0;
+    $("p_" + k).style.width = `${100 * v}%`;
+    $("pv_" + k).textContent = Object.keys(probs).length ? `${Math.round(100 * v)}%` : "";
+  }
+
+  const sh = last.shake, vals = [sh.hand, sh.sent, sh.robot];
+  const recent = hist.filter(s => t - s.time <= 10).map(s => s.shake.hand);
+  const top = Math.max(Math.max(...recent, ...vals) * 1.15, 0.5 / DEG);
+  vals.forEach((v, i) => {
+    $("b" + i).style.width = `${Math.min(100, 100 * v / top)}%`;
+    $("b" + i).style.background = i === 0 ? HAND : mcol;
+    $("v" + i).textContent = `${(v * DEG).toFixed(1)}°`;
+  });
+  if (sh.hand <= MIN_HAND) { $("big").textContent = "–"; $("bigsub").textContent = "shake your hand to see"; }
+  else if (last.mode === "raw") { $("big").textContent = `${Math.round(100 * Math.min(sh.sent / sh.hand, 1))}%`;
+    $("bigsub").textContent = "of your shake goes to the robot"; }
+  else { $("big").textContent = `−${Math.round(100 * Math.max(1 - sh.sent / sh.hand, 0))}%`;
+    $("bigsub").textContent = "of your shake kept from the robot"; }
+  timeline(t);
+}
+
+function timeline(t) {
+  const c = $("tl"), dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const L = 34, R = W - 8, T = 30, aiH = 14, B = H - aiH - 30;
+  const x = s => L + (s - (t - HIST)) / HIST * (R - L);
+  const ymax = Math.max(0.5, ...hist.map(s => s.shake.hand * DEG)) * 1.15;
+  const y = v => B - v / ymax * (B - T);
+  g.save(); g.beginPath(); g.rect(L, 0, R - L, H); g.clip();
+  hist.forEach((s, i) => {
+    const end = Math.min(i + 1 < hist.length ? hist[i + 1].time : t, s.time + STALE);
+    const x0 = x(s.time), x1 = x(end);
+    g.globalAlpha = 0.16; g.fillStyle = (MODES[s.mode] || [, ONE])[1]; g.fillRect(x0, T, x1 - x0, B - T);
+    g.globalAlpha = 1;
+    const st = s.ai && s.ai.state;
+    if (AI[st]) { g.fillStyle = AI[st][1]; g.fillRect(x0, H - aiH, x1 - x0, aiH); }
+  });
+  g.restore();
+  g.strokeStyle = GRID; g.fillStyle = INK2; g.font = "13px sans-serif"; g.textAlign = "center"; g.lineWidth = 1;
+  for (let k = -30; k <= 0; k += 5) {
+    const xx = x(t + k); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, B); g.stroke();
+    g.fillText(k ? `${k} s` : "now", Math.min(xx, R - 14), B + 18);
+  }
+  g.textAlign = "right"; g.fillText("AI", L - 8, H - 2);
+  const line = (key, col, w, a) => {
+    g.save(); g.beginPath(); g.rect(L, 0, R - L, H); g.clip();
+    g.strokeStyle = col; g.lineWidth = w; g.globalAlpha = a; g.lineJoin = "round"; g.beginPath();
+    hist.forEach((s, i) => { const p = [x(s.time), y(s.shake[key] * DEG)]; i ? g.lineTo(...p) : g.moveTo(...p); });
+    g.stroke(); g.restore();
+  };
+  line("hand", HAND, 6, 0.7); line("sent", INK, 2.5, 1);
+  // legend
+  g.textAlign = "left"; g.font = "15px sans-serif";
+  let lx = L;
+  for (const [label, col, kind] of [["Your hand", HAND, "line"], ["Sent to robot", INK, "line"], ["raw", RAW, "band"], ["Treless", REM, "band"]]) {
+    g.globalAlpha = kind === "band" ? 0.3 : 1; g.fillStyle = col;
+    g.fillRect(lx, kind === "band" ? 6 : 11, 26, kind === "band" ? 14 : 4); g.globalAlpha = 1;
+    g.fillStyle = INK; g.fillText(label, lx + 34, 19); lx += 52 + g.measureText(label).width;
+  }
+}
+
+window.addEventListener("resize", draw);
+poll();
+</script>
+</body>
+</html>

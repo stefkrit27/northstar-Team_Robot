@@ -1,30 +1,32 @@
-"""Live window for the demo: what the robot gets, what the AI sees, where the shake goes.
+"""Treless live view for the demo: what the robot gets, what the AI sees, where the shake goes.
 
 A separate program next to tremor_teleop.py, so it can never stop or slow the arm.
-Teleop writes a small file 10x per second; this window reads it.
+Teleop writes a small file 10x per second; this shows it in the browser (any laptop,
+nothing to install) at http://localhost:8765.
 
 From ~/hackathon-northstar/teleop, terminal 1 (arm):
     uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus ... --follower-bus ... --live live.json
-terminal 2 (window):
-    uv run --python 3.12 --no-project --with matplotlib python live_window.py live.json
+terminal 2 (view):
+    uv run --python 3.12 --no-project python live_window.py live.json
 
---demo shows made-up data (practise the pitch without arms; the window says DEMO DATA).
---snapshot out.png renders one frame to a file instead of opening a window.
+--demo shows made-up data (practise the pitch without arms; the page says DEMO DATA).
+--window opens a matplotlib window instead of the browser (needs --with matplotlib and a GUI).
+--snapshot out.png renders one matplotlib frame to a file.
 """
 
 import argparse
 import json
 import math
 import time
+import webbrowser
 from collections import deque
 from pathlib import Path
 
-import matplotlib
-
+PAGE = Path(__file__).resolve().with_name("live_page.html")
 DEG = 360 / 4096          # encoder steps -> degrees
 HISTORY_S = 30.0          # timeline length
 STALE_S = 2.0             # no update for this long -> "waiting for teleop"
-MIN_HAND = 2.0            # steps; below this there is no shake to compare
+MIN_HAND = 5.0            # steps (~0.4°); below this there is no shake to compare
 BINS = 300                # timeline resolution (0.1 s)
 
 RAW, ONE, REM = "#f47230", "#7a7a7a", "#257de0"
@@ -32,7 +34,7 @@ HAND, INK, INK2, GRID, BG = "#9c9c9c", "#191919", "#666666", "#e6e6e6", "#ffffff
 MODES = {  # mode -> (pill text, colour)
     "raw": ("RAW", RAW),
     "one_euro": ("ONE EURO", ONE),
-    "remover": ("TREMOR REMOVER", REM),
+    "remover": ("TRELESS", REM),
 }
 AI = {  # brain state -> (pill text, colour)
     "still": ("STILL", "#3a9e5f"),
@@ -52,7 +54,7 @@ class LiveView:
         self.fig = fig
         self.history: deque = deque()
         fig.patch.set_facecolor(BG)
-        fig.text(0.04, 0.945, "Tremor-stabilized teleop · live", size=21, weight="bold", color=INK)
+        fig.text(0.04, 0.945, "Treless · live", size=21, weight="bold", color=INK)
         self.settings = fig.text(0.96, 0.95, "", size=12, color=INK2, ha="right")
         if demo:
             fig.text(0.96, 0.915, "DEMO DATA (no arm)", size=12, weight="bold", color="#c62f2f", ha="right")
@@ -65,7 +67,7 @@ class LiveView:
         ax.add_patch(self.mode_pill)
         self.mode_text = ax.text(0.5, 0.5, "", size=31, weight="bold", color="white",
                                  ha="center", va="center", transform=ax.transAxes)
-        ax.text(0, 0.02, "keys: 1 raw · 2 one euro · 3 remover", size=12, color=INK2, transform=ax.transAxes)
+        ax.text(0, 0.02, "keys (in the teleop terminal): 1 raw · 2 one euro · 3 Treless", size=12, color=INK2, transform=ax.transAxes)
 
         # AI: what the classifier sees in the hand
         ax = fig.add_axes([0.53, 0.62, 0.43, 0.27]); ax.set_axis_off()
@@ -116,7 +118,7 @@ class LiveView:
         ax.spines["bottom"].set_color(GRID)
         from matplotlib.patches import Patch
         ax.legend(handles=[self.hand_line, self.sent_line, Patch(color=RAW, alpha=0.3, label="raw"),
-                           Patch(color=REM, alpha=0.3, label="remover")],
+                           Patch(color=REM, alpha=0.3, label="Treless")],
                   loc="upper left", bbox_to_anchor=(0, 1.32), ncol=4, frameon=False, fontsize=11)
         ai_ax = fig.add_axes([0.07, 0.035, 0.89, 0.028])
         ai_cmap = ListedColormap([c for _, c in AI.values()] + [BG])
@@ -233,13 +235,67 @@ def read_state(path: Path) -> dict | None:
         return None
 
 
+def make_server(path: Path, port: int = 8765, demo: bool = False):
+    """Local web server: the page, and /live.json = {now, state, demo} (state None if no file yet)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    start, gen = time.time(), Demo()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            route = self.path.split("?")[0]
+            if route in ("/", "/index.html"):
+                body, kind = PAGE.read_bytes(), "text/html; charset=utf-8"
+            elif route == "/live.json":
+                now = time.time()
+                if demo:
+                    state = gen.state(now - start)
+                    state["time"] = now
+                else:
+                    state = read_state(path)
+                body, kind = json.dumps({"now": now, "state": state, "demo": demo}).encode(), "application/json"
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("file", nargs="?", default="live.json", help="the file tremor_teleop.py --live writes")
     p.add_argument("--demo", action="store_true", help="made-up data, no arm needed")
-    p.add_argument("--snapshot", metavar="PNG", help="save one frame to this file instead of opening a window")
+    p.add_argument("--port", type=int, default=8765, help="browser view port (default 8765)")
+    p.add_argument("--no-open", action="store_true", help="don't open the browser by itself")
+    p.add_argument("--window", action="store_true", help="matplotlib window instead of the browser")
+    p.add_argument("--snapshot", metavar="PNG", help="save one matplotlib frame to this file")
     p.add_argument("--at", type=float, default=25.0, help="--demo --snapshot: seconds of demo to show")
     a = p.parse_args()
+    if not (a.window or a.snapshot):
+        try:
+            server = make_server(Path(a.file), a.port, a.demo)
+        except OSError as e:
+            raise SystemExit(f"port {a.port} busy ({e}); try --port 8766")
+        url = f"http://localhost:{server.server_address[1]}/"
+        print(f"Treless live view: {url}   (reading {a.file}; Ctrl+C to stop)")
+        if not a.no_open:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("stopped")
+        return
+
+    import matplotlib
     if a.snapshot:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -276,7 +332,7 @@ def main() -> None:
             view.draw(time.time())
 
     try:
-        fig.canvas.manager.set_window_title("Tremor teleop - live")
+        fig.canvas.manager.set_window_title("Treless - live")
     except AttributeError:
         pass
     anim = FuncAnimation(fig, update, interval=200, cache_frame_data=False)  # noqa: F841  (keep a reference)
