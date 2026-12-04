@@ -18,7 +18,7 @@ Usage (from ~/hackathon-northstar/teleop):
         --server localhost --leader-bus <LEADER_SERIAL> --follower-bus <FOLLOWER_SERIAL>
 
 Options: --mode remover, --deadband 8, --log run.csv (records leader, filtered and
-follower positions for the results slide).
+follower positions for the results slide), --responsive (see RESPONSIVE below).
 """
 
 import argparse
@@ -51,6 +51,11 @@ logger = logging.getLogger("tremor_teleop")
 MODES = {"1": "raw", "2": "one_euro", "3": "remover"}
 GRIPPER_ID = 8          # never filter the gripper: it should open and close crisply
 STATUS_INTERVAL_S = 1.0
+# The stock teleop gives small moves a very low acceleration (about 6 of 100), so the
+# follower physically can't follow a 4-8 Hz shake: it hides tremor by being sluggish
+# for every small move. --responsive gives small moves full acceleration, so raw shows
+# the real shake and the remover has to do the work.
+RESPONSIVE = dict(min_speed=1500, min_accel=100)
 
 
 class TremorTeleop:
@@ -111,6 +116,8 @@ class TremorTeleop:
 
     def status(self) -> str:
         line = f"mode={self.mode:8} deadband={self.config.deadband}"
+        if self.config.min_accel >= RESPONSIVE["min_accel"]:
+            line += " responsive"
         best = None
         for motor_id in self.last:
             hz, size, strength = self.remover.status(motor_id)
@@ -159,7 +166,7 @@ async def run(args) -> None:
     if not motor_ids:
         raise RuntimeError(f"follower bus {follower_serial} has no motors")
 
-    config = MotorConfig(deadband=args.deadband)
+    config = MotorConfig(deadband=args.deadband, **(RESPONSIVE if args.responsive else {}))
     teleop = TremorTeleop(args.mode, config)
     keys: asyncio.Queue = asyncio.Queue()
     threading.Thread(target=_keyboard, args=(asyncio.get_running_loop(), keys), daemon=True).start()
@@ -227,6 +234,8 @@ def main() -> None:
     p.add_argument("--deadband", type=int, default=MotorConfig().deadband,
                    help="ignore leader moves smaller than this many steps (default 20)")
     p.add_argument("--log", help="CSV file to record leader / sent / follower positions")
+    p.add_argument("--responsive", action="store_true",
+                   help="full acceleration for small moves too (stock teleop is sluggish there and hides the shake)")
     args = p.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s")
     try:

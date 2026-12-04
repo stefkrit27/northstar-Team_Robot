@@ -145,8 +145,10 @@ Leader → follower with our tremor remover, and a key to switch modes live:
 
 ```bash
 cd ~/hackathon-northstar/teleop
-uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus <LEADER_SERIAL> --follower-bus <FOLLOWER_SERIAL> --deadband 8
+uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus <LEADER_SERIAL> --follower-bus <FOLLOWER_SERIAL> --deadband 8 --responsive
 ```
+
+**Use `--responsive` for the demo.** The stock teleop gives small moves a very low acceleration (6 out of 100), so the follower physically can't follow a 4–8 Hz shake. It hides tremor by being sluggish for *every* small move, including the ones you mean. With `--responsive`, small moves get full acceleration: raw shows the real shake, and the remover (key 3) removes only the tremor while the arm stays quick.
 
 Type a key, then Enter:
 

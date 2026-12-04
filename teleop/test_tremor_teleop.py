@@ -6,7 +6,7 @@ Run from ~/hackathon-northstar/teleop:
 
 import math
 
-from tremor_teleop import GRIPPER_ID, TremorTeleop  # first: sets up import paths
+from tremor_teleop import GRIPPER_ID, RESPONSIVE, TremorTeleop  # first: sets up import paths
 from config import MotorConfig  # noqa: E402  (NormaCore teleop example)
 from mirror import MotorState  # noqa: E402
 from replay import replay  # noqa: E402
@@ -109,6 +109,18 @@ def test_ai_brain_error_never_stops_the_arm():
     follower = {1: MotorState(present_position=1000, target_position=1000, **FULL)}
     assert len(tt.tick(leader, follower, 0.0)) == 1      # command still sent
     assert tt.brain is None and "AI sees" not in tt.status()
+
+
+def test_responsive_gives_small_moves_full_acceleration():
+    leader = {1: MotorState(present_position=2030, target_position=2030, **FULL)}
+    follower = {1: MotorState(present_position=2000, target_position=2000, **FULL)}
+    stock = TremorTeleop("raw", MotorConfig(deadband=8, current_threshold=0)).tick(leader, follower, 0.0)[0]
+    fast_cfg = MotorConfig(deadband=8, current_threshold=0, **RESPONSIVE)
+    fast_tt = TremorTeleop("raw", fast_cfg)
+    fast = fast_tt.tick(leader, follower, 0.0)[0]
+    print(f"  30-step move: stock accel {stock.accel}, speed {stock.speed} | responsive accel {fast.accel}, speed {fast.speed}")
+    assert stock.accel < 10 and fast.accel >= 100 and fast.speed >= 1500
+    assert "responsive" in fast_tt.status()
 
 
 def test_bad_mode():
