@@ -26,6 +26,7 @@ import asyncio
 import csv
 import dataclasses
 import logging
+import math
 import sys
 import threading
 import time
@@ -58,6 +59,45 @@ STATUS_INTERVAL_S = 1.0
 RESPONSIVE = dict(min_speed=1500, min_accel=100)
 
 
+class ShakeMeter:
+    """Live size of the 4-8 Hz shake in one signal (RMS steps over about the last second).
+
+    One band-pass filter per joint; the joints add up. Shows where shake comes from:
+    the leader (your hand), what we send, and what the follower really does.
+    """
+
+    F0, Q, TAU_S = 5.66, 1.41, 1.0      # centre of 4-8 Hz, its width, averaging time
+
+    def __init__(self):
+        self.state: dict[int, list[float]] = {}   # motor id -> [last raw, unwrapped, x1, x2, y1, y2, mean square]
+        self.t: float | None = None
+
+    def update(self, values: dict[int, int], t: float) -> None:
+        if self.t is not None and t <= self.t:
+            return
+        dt = 0.02 if self.t is None else min(t - self.t, 0.1)
+        self.t = t
+        w0 = 2 * math.pi * self.F0 * dt
+        alpha = math.sin(w0) / (2 * self.Q)
+        c = math.cos(w0)
+        b0, a1, a2 = alpha / (1 + alpha), -2 * c / (1 + alpha), (1 - alpha) / (1 + alpha)
+        k = 1 - math.exp(-dt / self.TAU_S)
+        for m, raw in values.items():
+            if not raw:
+                continue
+            st = self.state.get(m)
+            if st is None:
+                self.state[m] = [raw, float(raw), float(raw), float(raw), 0.0, 0.0, 0.0]
+                continue
+            x = st[1] + (raw - st[0] + 2048) % 4096 - 2048
+            y = b0 * x - b0 * st[3] - a1 * st[4] - a2 * st[5]   # RBJ band-pass, 0 dB peak
+            st[0], st[1], st[3], st[2], st[5], st[4] = raw, x, st[2], x, st[4], y
+            st[6] += k * (y * y - st[6])
+
+    def size(self) -> float:
+        return math.sqrt(sum(st[6] for st in self.state.values()))
+
+
 class TremorTeleop:
     """Pure teleop logic, no network: leader states in, follower commands out."""
 
@@ -71,6 +111,7 @@ class TremorTeleop:
         self.remover = JointRemovers(**HOLD_SETTINGS)   # notch + hold smoothing
         self.last: dict[int, tuple[int, int]] = {}   # motor id -> (raw, sent) leader position
         self.brain = _load_brain() if brain else None  # display only
+        self.meters = {"leader": ShakeMeter(), "sent": ShakeMeter(), "follower": ShakeMeter()}
 
     def set_mode(self, mode: str) -> None:
         if mode not in MODES.values():
@@ -106,6 +147,9 @@ class TremorTeleop:
             )
             if cmd is not None:
                 cmds.append(cmd)
+        self.meters["leader"].update({m: raw for m, (raw, _) in self.last.items() if m != GRIPPER_ID}, t)
+        self.meters["sent"].update({m: sent for m, (_, sent) in self.last.items() if m != GRIPPER_ID}, t)
+        self.meters["follower"].update({m: f.present_position for m, f in follower.items() if m != GRIPPER_ID}, t)
         if self.brain:
             try:
                 self.brain.update({m: s.present_position for m, s in leader.items()}, t)
@@ -128,6 +172,10 @@ class TremorTeleop:
             line += f" | strongest tremor m{m}: {hz:.1f} Hz, size {size:.0f}, remover strength {100 * strength:.0f}%"
         if self.brain:
             line += f" | AI sees: {self.brain.label()}"
+        lead, sent, fol = (self.meters[k].size() for k in ("leader", "sent", "follower"))
+        line += f"\n    shake 4-8 Hz (steps): hand {lead:5.1f} -> sent {sent:5.1f} -> follower {fol:5.1f}"
+        if lead > 2:
+            line += f"   (sent = {100 * sent / lead:.0f}% of hand)"
         return line
 
 

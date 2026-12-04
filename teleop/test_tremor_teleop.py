@@ -123,6 +123,31 @@ def test_responsive_gives_small_moves_full_acceleration():
     assert "responsive" in fast_tt.status()
 
 
+def run_with_follower(mode, seconds=8):
+    """Shaky leader on joint 3; the follower reaches each sent position one tick later."""
+    ts, xs = shaky(seconds, amp=15)
+    tt = TremorTeleop(mode, MotorConfig(deadband=0, current_threshold=0), brain=False)
+    fpos = xs[0]
+    for t, x in zip(ts, xs):
+        tt.tick({3: MotorState(present_position=x, target_position=x, **FULL)},
+                {3: MotorState(present_position=fpos, target_position=fpos, **FULL)}, t)
+        fpos = tt.last[3][1]
+    return tt
+
+
+def test_shake_meter_shows_where_shake_goes():
+    raw, rem = run_with_follower("raw"), run_with_follower("remover")
+    size = lambda tt, k: tt.meters[k].size()
+    print(f"  raw:     hand {size(raw, 'leader'):.1f} -> sent {size(raw, 'sent'):.1f} -> follower {size(raw, 'follower'):.1f}")
+    print(f"  remover: hand {size(rem, 'leader'):.1f} -> sent {size(rem, 'sent'):.1f} -> follower {size(rem, 'follower'):.1f}")
+    true_rms = 15 / math.sqrt(2)
+    assert abs(size(raw, "leader") - true_rms) < 1.5          # meter reads the real shake size
+    assert abs(size(raw, "sent") - size(raw, "leader")) < 0.5 # raw sends it all
+    assert size(rem, "sent") < 0.2 * size(rem, "leader")      # remover sends little
+    assert size(rem, "follower") < 0.2 * size(raw, "follower")
+    assert "hand" in rem.status() and "% of hand" in rem.status()
+
+
 def test_bad_mode():
     try:
         TremorTeleop("turbo")
