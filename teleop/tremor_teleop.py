@@ -3,11 +3,11 @@
 Same as NormaCore's st3215-remote-teleop example (reused for reading the arms,
 safety and sending commands), plus a filter on the leader positions:
 
-    1 + Enter   raw        (no filter)
-    2 + Enter   one euro   (classic smoothing, our baseline)
-    3 + Enter   remover    (our tremor remover + hold smoothing)
-    r + Enter   forget the learned tremor and re-learn it (demo: watch it lock on)
-    q + Enter   quit (follower torque turns off: hold the arm or rest it first)
+    1   raw        (no filter)
+    2   one euro   (classic smoothing, our baseline)
+    3   remover    (our tremor remover + hold smoothing)
+    r   forget the learned tremor and re-learn it (demo: watch it lock on)
+    q   quit (follower torque turns off: hold the arm or rest it first)
 
 All filters run all the time, so switching modes never makes the arm jump.
 The AI brain (../brain) watches the leader and says what the hand is doing
@@ -27,9 +27,13 @@ import csv
 import dataclasses
 import logging
 import math
+import os
 import sys
+import termios
 import threading
 import time
+import tty
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -199,9 +203,37 @@ def _load_brain():
 
 
 def _keyboard(loop: asyncio.AbstractEventLoop, queue: asyncio.Queue) -> None:
-    """Read lines from the terminal in a daemon thread (does not block quitting)."""
+    """Read line-based commands from redirected input."""
     for line in sys.stdin:
         loop.call_soon_threadsafe(queue.put_nowait, line.strip().lower())
+
+
+@contextmanager
+def _keyboard_input(queue: asyncio.Queue):
+    loop = asyncio.get_running_loop()
+    if not sys.stdin.isatty():
+        threading.Thread(target=_keyboard, args=(loop, queue), daemon=True).start()
+        yield
+        return
+
+    fd = sys.stdin.fileno()
+
+    def read_keys():
+        data = os.read(fd, 1024)
+        if not data:
+            loop.remove_reader(fd)
+        for key in data.decode("ascii", errors="ignore").lower():
+            if key in MODES or key in ("r", "q"):
+                queue.put_nowait(key)
+
+    settings = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd, termios.TCSANOW)
+        loop.add_reader(fd, read_keys)
+        yield
+    finally:
+        loop.remove_reader(fd)
+        termios.tcsetattr(fd, termios.TCSANOW, settings)
 
 
 async def run(args) -> None:
@@ -226,7 +258,6 @@ async def run(args) -> None:
     config = MotorConfig(deadband=args.deadband, **(RESPONSIVE if args.responsive else {}))
     teleop = TremorTeleop(args.mode, config, strong_filtering=args.strong_filtering)
     keys: asyncio.Queue = asyncio.Queue()
-    threading.Thread(target=_keyboard, args=(asyncio.get_running_loop(), keys), daemon=True).start()
 
     log_file = open(args.log, "w", newline="") if args.log else None
     log = csv.writer(log_file) if log_file else None
@@ -238,41 +269,42 @@ async def run(args) -> None:
     status = _Throttle(STATUS_INTERVAL_S)
     stale = _Throttle()
     try:
-        while True:
-            tick_start = time.monotonic()
-            while not keys.empty():
-                k = keys.get_nowait()
-                if k in MODES:
-                    teleop.set_mode(MODES[k])
-                    print(f">>> mode: {teleop.mode}")
-                elif k == "r":
-                    teleop.relearn()
-                    print(">>> tremor forgotten, re-learning")
-                elif k == "q":
-                    return
-            now = time.monotonic_ns()
-            if now - leader.latest_stamp_ns > MAX_DATA_AGE_NS or now - follower.latest_stamp_ns > MAX_DATA_AGE_NS:
-                if stale.ready():
-                    logger.warning("stale data from Station, skipping")
-            else:
-                lbus = find_bus(leader.latest, leader_serial)
-                fbus = find_bus(follower.latest, follower_serial)
-                if lbus is not None and fbus is not None:
-                    stamp = lbus.get_system_stamp_ns() or leader.latest_stamp_ns
-                    t = stamp / 1e9
-                    lstates = {m.get_id(): parse_motor_state(m) for m in (lbus.get_motors() or [])}
-                    fstates = {m.get_id(): parse_motor_state(m) for m in (fbus.get_motors() or [])}
-                    cmds = teleop.tick(lstates, fstates, t)
-                    if cmds:
-                        await send_motor_commands(client, follower_serial, cmds)
-                    if log:
-                        for mid, (raw, sent) in teleop.last.items():
-                            fs = fstates.get(mid)
-                            log.writerow([f"{t:.4f}", teleop.mode, mid, raw, sent, fs.present_position if fs else ""])
-            if status.ready():
-                print(teleop.status())
-            sleep = TELEOP_REFRESH_INTERVAL_S - (time.monotonic() - tick_start)
-            await asyncio.sleep(max(0.0, sleep))
+        with _keyboard_input(keys):
+            while True:
+                tick_start = time.monotonic()
+                while not keys.empty():
+                    k = keys.get_nowait()
+                    if k in MODES:
+                        teleop.set_mode(MODES[k])
+                        print(f">>> mode: {teleop.mode}")
+                    elif k == "r":
+                        teleop.relearn()
+                        print(">>> tremor forgotten, re-learning")
+                    elif k == "q":
+                        return
+                now = time.monotonic_ns()
+                if now - leader.latest_stamp_ns > MAX_DATA_AGE_NS or now - follower.latest_stamp_ns > MAX_DATA_AGE_NS:
+                    if stale.ready():
+                        logger.warning("stale data from Station, skipping")
+                else:
+                    lbus = find_bus(leader.latest, leader_serial)
+                    fbus = find_bus(follower.latest, follower_serial)
+                    if lbus is not None and fbus is not None:
+                        stamp = lbus.get_system_stamp_ns() or leader.latest_stamp_ns
+                        t = stamp / 1e9
+                        lstates = {m.get_id(): parse_motor_state(m) for m in (lbus.get_motors() or [])}
+                        fstates = {m.get_id(): parse_motor_state(m) for m in (fbus.get_motors() or [])}
+                        cmds = teleop.tick(lstates, fstates, t)
+                        if cmds:
+                            await send_motor_commands(client, follower_serial, cmds)
+                        if log:
+                            for mid, (raw, sent) in teleop.last.items():
+                                fs = fstates.get(mid)
+                                log.writerow([f"{t:.4f}", teleop.mode, mid, raw, sent, fs.present_position if fs else ""])
+                if status.ready():
+                    print(teleop.status())
+                sleep = TELEOP_REFRESH_INTERVAL_S - (time.monotonic() - tick_start)
+                await asyncio.sleep(max(0.0, sleep))
     finally:
         for task in tasks:
             task.cancel()
