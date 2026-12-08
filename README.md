@@ -4,6 +4,44 @@ Benelux Robotics Hackathon, 3–4 Dec 2026, HTC 31 Eindhoven.
 
 A person with Parkinson's moves the ElRobot leader arm. We filter out the tremor so the follower arm moves steadily.
 
+## Quick start: run the demo
+
+Do [Team setup](#team-setup-do-this-once-on-your-laptop) once first. Then, on the laptop wired to both arms:
+
+**1. Start Station** (connects to the arms):
+
+```bash
+cd ~/hackathon-northstar/station
+./station --web --tcp
+```
+
+**2. Find the two bus serials** (in a new terminal):
+
+```bash
+cd ~/hackathon-northstar/tools
+uv run --python 3.12 --no-project python station_check.py
+```
+
+It lists each arm's bus with its serial. Move only the leader arm to tell them apart.
+
+**3. Start the tremor teleop** (terminal 1, from the `teleop` folder):
+
+```bash
+cd ~/hackathon-northstar/teleop
+uv run --python 3.12 --no-project python tremor_teleop.py --leader-bus <LEADER_SERIAL> --follower-bus <FOLLOWER_SERIAL> --deadband 8 --responsive --live live.json
+```
+
+Press `1` for raw, `2` for One Euro or `3` for our tremor remover. `q` quits, and the follower arm goes limp, so hold it first.
+
+**4. Open the live view** (terminal 2, also from the `teleop` folder):
+
+```bash
+cd ~/hackathon-northstar/teleop
+uv run --python 3.12 --no-project python live_window.py live.json
+```
+
+It opens http://localhost:8765 in your browser. Details: [Tremor teleop](#tremor-teleop-the-demo) and [Treless live view](#treless-live-view-for-the-demo-and-the-video).
+
 ## Team setup (do this once on your laptop)
 
 1. **Install uv** (Python tool manager), if `uv --version` fails:
